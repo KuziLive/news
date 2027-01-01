@@ -1,0 +1,1353 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>くじら新聞</title>
+<style>
+/* =========================================================================
+   くじら新聞 紙面テンプレート
+   1画面 = 1面。OBSブラウザソースに 1920x1080 で登録して使う。
+   主用ノートは n キー。OBSは主のブラウザと別レンダリングなので配信に映らない。
+   ========================================================================= */
+
+:root{
+  --paper:#f4f1ea;      /* 生成り。純白は配信で眩しい */
+  --ink:#1a1714;
+  --ink-soft:#4a443c;
+  --rule:#1a1714;
+  --rule-thin:#b9b1a3;
+  --accent:#8c1d1d;     /* 朱。見出しの点と★に使う */
+  --tag:#2d4a63;
+  --note-bg:#141210;
+  --note-fg:#f0ece4;
+
+  /* 面全体を 1080p 基準でスケールさせる。小さい画面でも比率が崩れない。
+     文字サイズはここ1箇所で決まる(他は全部 em)。
+     視聴者は1920x1080を「動画として縮小した状態」で見るので、@media は効かない。
+     スマホ横持ち全画面 = 約844px幅 → 倍率 0.44。本文が12px相当で読めるように逆算して 1.46vw。
+     縦持ち(倍率0.20)は何をしても本文が読めないので、見出しだけ拾える状態を狙う。
+     2026-08-11 に 1.02vw(本文が横持ちで8.4px相当)から引き上げた。
+     ⚠ clamp の上限だけ上げても効かない。1920幅では vw の項が選ばれるので、
+        大きさを変えるときは必ず vw の係数を触ること */
+  --u: clamp(14px, 1.46vw, 30px);
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+
+html,body{height:100%}
+/* OBSのブラウザソースはカスタムCSSの既定値で body に
+   background-color:rgba(0,0,0,0) を後から当ててくる。body だけに塗ると
+   背景が透明になるので、html 側にも塗って上書きされないようにする */
+html{background:var(--paper)}
+body{
+  background:var(--paper);
+  color:var(--ink);
+  font-family:"Yu Mincho","YuMincho","Hiragino Mincho ProN","Noto Serif JP","MS Mincho",serif;
+  font-size:var(--u);
+  line-height:1.6;
+  overflow:hidden;
+}
+
+/* ---------- 面の器 ---------- */
+#stage{height:100vh;display:flex;flex-direction:column;padding:1.6em 2.2em 0}
+.page{display:none;flex:1;min-height:0;flex-direction:column}
+.page.on{display:flex}
+
+/* ---------- 題字 ---------- */
+header.masthead{
+  display:flex;align-items:flex-end;gap:1.4em;
+  border-bottom:3px solid var(--rule);
+  padding-bottom:.5em;flex:none;
+}
+.masthead .title{
+  font-size:3.1em;font-weight:900;letter-spacing:.14em;line-height:1;
+  white-space:nowrap;
+}
+.masthead .title .dot{color:var(--accent)}
+.masthead .meta{
+  font-size:.95em;color:var(--ink-soft);line-height:1.5;
+  border-left:1px solid var(--rule-thin);padding-left:1.2em;
+}
+.masthead .spacer{flex:1}
+.masthead .pagelabel{
+  font-size:1.5em;font-weight:800;letter-spacing:.3em;
+  border:2px solid var(--rule);padding:.18em .5em .18em .8em;white-space:nowrap;
+}
+
+/* ---------- 面の中身 ---------- */
+.sheet{flex:1;min-height:0;overflow-y:auto;padding:1.1em 0 2.4em;scrollbar-width:thin}
+.sheet::-webkit-scrollbar{width:6px}
+.sheet::-webkit-scrollbar-thumb{background:var(--rule-thin);border-radius:3px}
+
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1.5em 2em}
+.grid.two{grid-template-columns:repeat(2,1fr)}
+.lead{grid-column:1 / -1}
+.wide{grid-column:span 2}
+
+/* ---------- 記事 ---------- */
+article{
+  border-top:1px solid var(--rule-thin);padding-top:.7em;
+  break-inside:avoid;position:relative;
+}
+article.is-lead{border-top:none;padding-top:0}
+
+.flags{display:flex;align-items:center;gap:.5em;margin-bottom:.35em;flex-wrap:wrap}
+.star{color:var(--accent);font-size:1.15em;line-height:1}
+.later{color:var(--ink-soft);font-size:1.05em;line-height:1}
+.len{
+  font-family:system-ui,sans-serif;font-size:.78em;font-weight:700;
+  letter-spacing:.06em;color:#fff;background:var(--tag);
+  padding:.12em .5em;border-radius:2px;white-space:nowrap;
+}
+.len.long{background:var(--accent)}
+.caution{
+  font-family:system-ui,sans-serif;font-size:.78em;font-weight:700;
+  color:var(--accent);border:1px solid var(--accent);
+  padding:.1em .45em;border-radius:2px;white-space:nowrap;
+}
+/* 続報の印。前回までの紙面で既に扱ったネタに付く。
+   これが付いている記事は「新着だけ喋れば済む」ので、主が尺を削る目印になる */
+.upd-tag{
+  font-family:system-ui,sans-serif;font-size:.78em;font-weight:700;
+  letter-spacing:.06em;color:#fff;background:var(--tag);
+  padding:.12em .5em;border-radius:2px;white-space:nowrap;
+}
+
+h2.hl{font-size:1.5em;font-weight:900;line-height:1.28;letter-spacing:.01em;margin-bottom:.3em}
+article.is-lead h2.hl{font-size:3em;line-height:1.18;letter-spacing:-.01em;margin-bottom:.45em}
+article.is-lead h2.hl .kicker{
+  display:block;font-size:.34em;font-weight:700;letter-spacing:.22em;
+  color:var(--accent);margin-bottom:.5em;
+}
+
+p.lede{font-size:1.05em;line-height:1.75;margin-bottom:.5em}
+article.is-lead p.lede{font-size:1.35em;line-height:1.8;font-weight:600}
+.body p{font-size:.98em;line-height:1.8;margin-bottom:.4em;text-align:justify}
+.body p::before{content:"　"}
+
+/* かんたんに言うと。
+   2026-08-11から **これが記事の本体**。見出しの下は原則この囲みだけにする
+   (lede と body は書かない。レンダラは残してあるので、書けば従来どおり出る)。
+   紙面の地の文は明朝だが、ここはゴシック。読ませる文字なので可読性を優先する */
+.plain{
+  border-left:5px solid var(--accent);background:rgba(140,29,29,.045);
+  padding:.5em .85em .6em;margin:.2em 0 .5em;
+}
+.plain .lb{
+  display:block;font-family:system-ui,sans-serif;font-size:.74em;font-weight:800;
+  letter-spacing:.14em;color:var(--accent);margin-bottom:.2em;
+}
+.plain p{font-family:system-ui,sans-serif;font-size:1em;line-height:1.75}
+article.is-lead .plain p{font-size:1.3em;line-height:1.8}
+
+/* 用語。かんたんに言うと の中に出た言葉だけを引く */
+.plain .terms{
+  font-family:system-ui,sans-serif;font-size:.84em;line-height:1.7;
+  color:var(--ink-soft);margin-top:.4em;
+  border-top:1px dotted var(--rule-thin);padding-top:.35em;
+}
+.plain .terms div{margin-top:.1em}
+.plain .terms b{color:var(--ink);font-weight:800}
+
+/* 自分にどう来るか。2026-08-31に追加。**任意**。
+   plain の直後に置く。「何の話か → 自分にどう来るか」の順で読める。
+   地色を敷かないので、plain(地色あり)の続きとして読める。
+   ★ 推測を書かないこと。書けない記事は付けない(CLAUDE.md「自分にどう来るか」) */
+.mine{
+  font-family:system-ui,sans-serif;font-size:.94em;line-height:1.72;
+  border-left:5px solid var(--accent);padding:.4em .85em .46em;margin:0 0 .55em;
+}
+.mine .lb{
+  display:block;font-size:.78em;font-weight:800;letter-spacing:.14em;
+  color:var(--accent);margin-bottom:.14em;
+}
+.mine .wo{font-weight:800;color:var(--ink)}
+article.is-lead .mine{font-size:1.12em}
+
+/* 前回からの新着。既出のネタを載せるときは、**どこが新しいのか**をここに書く。
+   これが書けないネタは、そもそも紙面に載せない(CLAUDE.md「既出のネタの扱い」)。
+   かんたんに言うと の直後に置く。「何の話か → 何が新しいか」の順で読める */
+.upd{
+  font-family:system-ui,sans-serif;font-size:.9em;line-height:1.7;
+  border-left:5px solid var(--tag);background:rgba(45,74,99,.06);
+  padding:.42em .8em .48em;margin:0 0 .55em;
+}
+.upd .lb{
+  display:block;font-size:.8em;font-weight:800;letter-spacing:.14em;
+  color:var(--tag);margin-bottom:.12em;
+}
+.upd .pv{font-weight:700;letter-spacing:.04em;color:var(--ink-soft)}
+article.is-lead .upd{font-size:1.05em}
+
+/* 登場人物。芸能・配信面の、人が主語の記事では必須。
+   名前だけ並んでも「誰?」で止まり、その面ごと飛ばされる。
+   写真はほぼ使えない(画像のルール)ので、文字で誰かを立てるしかない */
+.who{
+  font-family:system-ui,sans-serif;font-size:.86em;line-height:1.6;
+  border:1px solid var(--rule-thin);padding:.42em .7em .48em;margin:0 0 .55em;
+}
+.who .lb{
+  display:block;font-size:.8em;font-weight:800;letter-spacing:.14em;
+  color:var(--ink-soft);margin-bottom:.12em;
+}
+.who div{margin-top:.1em}
+.who b{font-weight:800}
+.who .d{color:var(--ink-soft)}
+
+/* しくみ。何がどう繋がってその結論になるのかを1行で見せる。
+   用語の意味が分かっても関係が分からないと納得できないので、terms と対で使う */
+.plain .flow{
+  display:flex;flex-wrap:wrap;align-items:center;gap:.25em .1em;
+  font-family:system-ui,sans-serif;margin-top:.45em;
+}
+.plain .flow span{
+  border:1px solid var(--rule-thin);background:var(--paper);
+  padding:.12em .5em;font-size:.84em;line-height:1.5;
+}
+.plain .flow i{color:var(--accent);font-style:normal;font-weight:800;padding:0 .1em}
+article.is-lead .plain .flow span{font-size:1em}
+
+figure{margin:.6em 0}
+figure img{width:100%;height:auto;display:block;border:1px solid var(--rule-thin);filter:saturate(.94)}
+figcaption{font-size:.78em;color:var(--ink-soft);margin-top:.3em;line-height:1.5}
+figcaption .cr{opacity:.75}
+article.is-lead .leadwrap{display:grid;grid-template-columns:1.15fr 1fr;gap:1.6em;align-items:start}
+
+/* 出典 */
+.src{
+  margin-top:.5em;padding-top:.4em;border-top:1px dotted var(--rule-thin);
+  font-family:system-ui,sans-serif;font-size:.78em;color:var(--ink-soft);line-height:1.65;
+}
+.src b{font-weight:700;color:var(--ink)}
+.src .u{word-break:break-all;opacity:.8}
+.src .unconfirmed{color:var(--accent);font-weight:700}
+
+/* ひとこと欄(短信) */
+.briefs{border:2px solid var(--rule);padding:.8em 1em;background:rgba(0,0,0,.018)}
+.briefs h3{
+  font-size:1.05em;font-weight:900;letter-spacing:.2em;margin-bottom:.5em;
+  border-bottom:1px solid var(--rule);padding-bottom:.3em;
+}
+.briefs li{list-style:none;font-size:.92em;line-height:1.6;padding:.42em 0;border-bottom:1px dotted var(--rule-thin)}
+.briefs li:last-child{border-bottom:none}
+.briefs .b-src{font-family:system-ui,sans-serif;font-size:.76em;color:var(--ink-soft);display:block;margin-top:.15em}
+
+/* ---------- 流行(ジャンル別トレンド。ざっと眺める面) ----------
+   記事ではなく一覧。1ジャンル1枚のカードで、視線を横に流せる形にする。
+   2026-08-11に音楽面を畳んでここへ統合した */
+.trend{display:grid;grid-template-columns:repeat(3,1fr);gap:.85em 1em;align-content:start}
+.trend .card{
+  border:1px solid var(--rule);padding:.6em .75em .65em;
+  display:flex;flex-direction:column;background:rgba(0,0,0,.012);min-height:0;
+}
+.trend .g{
+  font-family:system-ui,sans-serif;font-size:.8em;font-weight:800;letter-spacing:.16em;
+  color:var(--accent);border-bottom:1px solid var(--rule);padding-bottom:.22em;margin-bottom:.35em;
+}
+/* 順位。名前だけ並べても何も話せないので、1件ずつ一言(n)を必ず付ける */
+.trend .rank{list-style:none}
+.trend .rank li{
+  display:grid;grid-template-columns:1.5em 1fr;gap:.08em .4em;
+  padding:.3em 0;border-bottom:1px dotted var(--rule-thin);
+}
+.trend .rank li:last-child{border-bottom:none}
+.trend .rank .r{
+  font-family:system-ui,sans-serif;font-weight:900;font-size:.95em;
+  line-height:1.35;color:var(--accent);
+}
+.trend .rank .t{font-size:1em;font-weight:800;line-height:1.35}
+.trend .rank .n{
+  grid-column:2;font-family:system-ui,sans-serif;font-size:.8em;
+  line-height:1.5;color:var(--ink-soft);
+}
+.none{font-family:system-ui,sans-serif;font-size:.85em;color:var(--ink-soft);padding:.5em 0}
+.trend .none{font-family:system-ui,sans-serif;font-size:.85em;color:var(--ink-soft);padding:.5em 0}
+.trend .s{
+  font-family:system-ui,sans-serif;font-size:.72em;line-height:1.5;color:var(--ink-soft);
+  opacity:.85;margin-top:auto;padding-top:.3em;border-top:1px dotted var(--rule-thin);
+}
+
+/* ---------- 本日のトピック(目次面・自動生成) ---------- */
+.toc{display:grid;grid-template-columns:repeat(4,1fr);gap:.9em 1.1em;align-content:start}
+.toc .card{
+  border:1px solid var(--rule);padding:.6em .75em .5em;cursor:pointer;
+  display:flex;flex-direction:column;min-height:0;background:rgba(0,0,0,.012);
+}
+.toc .card:hover{background:rgba(140,29,29,.06)}
+.toc .card h3{
+  font-size:1.15em;font-weight:900;letter-spacing:.16em;
+  border-bottom:2px solid var(--rule);padding-bottom:.25em;margin-bottom:.45em;
+  display:flex;align-items:baseline;gap:.5em;
+}
+.toc .card h3 .n{
+  font-family:system-ui,sans-serif;font-size:.62em;font-weight:700;
+  color:var(--paper);background:var(--rule);padding:.05em .4em;letter-spacing:.04em;
+}
+.toc .top{font-size:1.02em;font-weight:800;line-height:1.4;margin-bottom:.35em}
+.toc .top .star{margin-right:.25em}
+.toc ul{list-style:none;flex:1}
+.toc li{
+  font-size:.85em;line-height:1.45;padding:.16em 0;color:var(--ink-soft);
+  border-top:1px dotted var(--rule-thin);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.toc li.warn{color:var(--accent)}
+.toc .tally{
+  font-family:system-ui,sans-serif;font-size:.74em;color:var(--ink-soft);
+  border-top:1px solid var(--rule-thin);margin-top:.4em;padding-top:.3em;
+  display:flex;gap:.6em;
+}
+.toc .tally b{color:var(--accent);font-weight:700}
+.toc .none{font-size:.85em;color:var(--rule-thin);flex:1;padding-top:.3em}
+
+/* 目次面の総尺バー */
+.tocsum{
+  grid-column:1 / -1;border:2px solid var(--rule);padding:.55em .9em;
+  font-family:system-ui,sans-serif;font-size:.92em;
+  display:flex;align-items:center;gap:1.2em;flex-wrap:wrap;
+}
+.tocsum .big{font-size:1.5em;font-weight:800;color:var(--accent);font-family:inherit}
+.tocsum .warnlist{color:var(--accent);font-weight:700}
+
+/* ---------- クイズ面 ---------- */
+.quiz{display:grid;grid-template-columns:repeat(2,1fr);gap:1.1em 1.6em;align-content:start}
+.q{border:2px solid var(--rule);padding:.8em 1em .7em;display:flex;flex-direction:column}
+.q .no{
+  font-family:system-ui,sans-serif;font-size:.78em;font-weight:700;letter-spacing:.1em;
+  color:var(--paper);background:var(--accent);padding:.1em .55em;align-self:flex-start;margin-bottom:.5em;
+}
+.q .qt{font-size:1.32em;font-weight:800;line-height:1.4;margin-bottom:.5em}
+.q ol{list-style:none;counter-reset:c;margin-bottom:.5em}
+.q ol li{
+  counter-increment:c;font-size:1.02em;line-height:1.5;padding:.2em 0 .2em 1.9em;position:relative;
+}
+.q ol li::before{
+  content:counter(c);position:absolute;left:0;top:.28em;
+  width:1.35em;height:1.35em;border:1.5px solid var(--rule);border-radius:50%;
+  font-family:system-ui,sans-serif;font-size:.78em;font-weight:700;
+  display:grid;place-items:center;
+}
+.q .ans{
+  margin-top:auto;border-top:2px dashed var(--rule-thin);padding-top:.5em;
+  cursor:pointer;user-select:none;
+}
+.q .ans .cover{
+  font-family:system-ui,sans-serif;font-size:.9em;font-weight:700;color:var(--ink-soft);
+  background:repeating-linear-gradient(45deg,rgba(0,0,0,.05) 0 8px,transparent 8px 16px);
+  border:1px dashed var(--rule-thin);padding:.5em;text-align:center;letter-spacing:.1em;
+}
+.q .ans .real{display:none}
+.q.open .ans .cover{display:none}
+.q.open .ans .real{display:block}
+.q .real .a{font-size:1.25em;font-weight:900;color:var(--accent);margin-bottom:.25em}
+.q .real .why{font-size:.92em;line-height:1.6}
+.q .real .s{font-family:system-ui,sans-serif;font-size:.74em;color:var(--ink-soft);margin-top:.35em;word-break:break-all}
+
+/* ---------- 解説面 ---------- */
+.explain{display:grid;grid-template-columns:1.05fr 1fr;gap:1.2em 1.8em;align-content:start}
+.explain .head{grid-column:1 / -1;border-bottom:2px solid var(--rule);padding-bottom:.5em}
+.explain h2{font-size:2.3em;font-weight:900;line-height:1.2;margin-bottom:.25em}
+.explain .lede{font-size:1.15em;line-height:1.7;font-weight:600}
+.explain .why{
+  border-left:4px solid var(--accent);padding:.15em 0 .15em .9em;
+  font-size:1em;line-height:1.7;
+}
+.explain .why b{color:var(--accent)}
+.explain ol.pt{list-style:none;counter-reset:p;display:flex;flex-direction:column;gap:.55em}
+.explain ol.pt li{
+  counter-increment:p;position:relative;padding-left:2.1em;font-size:1em;line-height:1.65;
+}
+.explain ol.pt li::before{
+  content:counter(p);position:absolute;left:0;top:.05em;
+  width:1.5em;height:1.5em;background:var(--rule);color:var(--paper);
+  font-family:system-ui,sans-serif;font-size:.8em;font-weight:700;
+  display:grid;place-items:center;
+}
+.explain .enough{
+  grid-column:1 / -1;border:2px solid var(--rule);padding:.6em .9em;
+  font-size:1.02em;line-height:1.6;background:rgba(0,0,0,.02);
+}
+.explain .enough b{font-family:system-ui,sans-serif;font-size:.8em;letter-spacing:.14em;color:var(--accent);display:block;margin-bottom:.2em}
+figure.fig{margin:0}
+/* 解説面ではグリッドの1マスを埋めるが、記事の中に置くときは本文を押しのけないよう抑える */
+article figure.fig{margin:.7em 0;max-width:min(100%,540px)}
+figure.fig svg{width:100%;height:auto;display:block}
+figure.fig figcaption{font-size:.78em;color:var(--ink-soft);margin-top:.4em;line-height:1.5}
+/* 表。地域ごとの天気のように「同じ項目を並べて比べる」もの用 */
+figure.fig table.figtab{width:100%;border-collapse:collapse;line-height:1.4}
+figure.fig .figtab th,figure.fig .figtab td{padding:.3em .5em;text-align:left;vertical-align:baseline;
+  border-bottom:1px solid var(--rule-thin)}
+figure.fig .figtab thead th{font:700 .82em/1.4 system-ui,sans-serif;color:var(--ink-soft);
+  border-bottom:2px solid var(--rule);white-space:nowrap}
+figure.fig .figtab thead th:nth-child(n+3){text-align:right}   /* 数字の列は見出しも右へ */
+figure.fig .figtab tbody th{font:700 .95em/1.4 serif;white-space:nowrap;width:1%}
+figure.fig .figtab tbody td{font-size:.9em}
+figure.fig .figtab tbody td:not(:nth-child(2)){font:800 .95em/1.4 system-ui,sans-serif;
+  color:var(--accent);white-space:nowrap;text-align:right}
+
+/* ---------- 面の下部 ---------- */
+footer.foot{
+  flex:none;border-top:2px solid var(--rule);
+  display:flex;align-items:center;gap:1.4em;
+  padding:.45em 0 .6em;font-family:system-ui,sans-serif;font-size:.8em;color:var(--ink-soft);
+}
+footer.foot .nav{display:flex;gap:.35em;flex-wrap:wrap}
+footer.foot .nav span{
+  padding:.12em .55em;border:1px solid var(--rule-thin);border-radius:2px;cursor:pointer;
+}
+footer.foot .nav span.cur{background:var(--rule);color:var(--paper);border-color:var(--rule);font-weight:700}
+footer.foot .spacer{flex:1}
+
+/* Webに置いたときだけ出す注記(2026-09-18・主の判断)。
+   ⚠ OBS は file:// で紙面を読むので、配信の画面には出ない。
+      CLAUDE.md「AIが作っていることを書かない」は配信の話なので、そこは変えていない。
+   ⚠ 幅いっぱいの行として footer の下に回り込ませる。
+      1行に並べるとナビの面ボタンが潰れる */
+footer.foot .disclaimer{display:none}
+body.on-web footer.foot{flex-wrap:wrap}
+body.on-web footer.foot .disclaimer{
+  display:block;flex-basis:100%;order:9;padding-top:.3em;
+  font-size:.92em;line-height:1.5;color:var(--ink-soft);
+}
+
+/* ---------- 主用ノート(配信には映らない) ---------- */
+#notes{
+  position:fixed;inset:auto 0 0 0;max-height:56vh;overflow-y:auto;
+  background:var(--note-bg);color:var(--note-fg);
+  font-family:system-ui,sans-serif;font-size:.95em;line-height:1.7;
+  padding:1.1em 1.6em 1.4em;display:none;z-index:50;
+  border-top:3px solid var(--accent);box-shadow:0 -14px 40px rgba(0,0,0,.45);
+}
+#notes.on{display:block}
+#notes h4{
+  font-size:.85em;letter-spacing:.24em;color:#c99;margin-bottom:.7em;font-weight:700;
+}
+#notes .n{border-left:2px solid #555;padding:.1em 0 .5em .9em;margin-bottom:.9em}
+#notes .n .t{font-weight:700;color:#fff;margin-bottom:.2em}
+#notes .n .v{white-space:pre-wrap}
+#notes .n .warn{color:#ff9c9c;font-weight:700}
+#notes .n .op{color:#9cc7ff}
+#notes .empty{opacity:.5}
+
+/* ---------- ヘルプ ---------- */
+#help{
+  position:fixed;inset:0;background:rgba(10,8,6,.9);color:#f0ece4;z-index:60;
+  display:none;place-items:center;font-family:system-ui,sans-serif;
+}
+#help.on{display:grid}
+#help table{border-collapse:collapse;font-size:1.15em}
+#help td{padding:.45em 1.4em;border-bottom:1px solid #333}
+#help kbd{
+  background:#2a2622;border:1px solid #555;border-bottom-width:2px;border-radius:3px;
+  padding:.1em .55em;font-family:ui-monospace,monospace;
+}
+
+footer.foot .home{display:none}
+footer.foot .pager{display:flex;gap:.35em}
+footer.foot .pager span{
+  padding:.12em .7em;border:1px solid var(--rule-thin);border-radius:2px;
+  cursor:pointer;user-select:none;font-weight:700;
+}
+
+@media (max-width:900px){
+  .grid,.grid.two{grid-template-columns:1fr}
+  .wide,.lead{grid-column:auto}
+  article.is-lead .leadwrap{grid-template-columns:1fr}
+  .masthead .title{font-size:2.2em}
+
+  /* 指で押せる大きさにする。キーが無い環境ではここだけが面送りの手段になる */
+  footer.foot{flex-wrap:wrap;gap:.5em;font-size:1em;padding:.5em 0 .7em}
+  footer.foot .spacer{display:none}
+  footer.foot .foot-hint{display:none}
+  footer.foot .nav{gap:.4em}
+  footer.foot .nav span,footer.foot .pager span{padding:.5em .8em;font-size:1.05em}
+  footer.foot .pager{order:-1;width:100%}
+  footer.foot .pager span{flex:1;text-align:center}
+  /* Webで直接この面に来た人の帰り道。OBS(1920)には出ない */
+  footer.foot .home{
+    display:inline-block;padding:.5em .8em;font-size:1.05em;
+    border:1px solid var(--rule-thin);border-radius:2px;color:inherit;text-decoration:none;
+  }
+}
+</style>
+</head>
+<body>
+
+<script id="paper-data">
+const PAPER = {
+  issue:  "第42号",
+  date:   "2027-01-01",
+  dow:    "金",
+  weather:"晴れ時々くもり",
+  edition:"夕刊",
+  headline:"草津白根山の本白根山、噴火警戒レベル2に引き上げ　火口から約1キロは警戒",
+
+  pages: [
+    { id:"front", label:"一面", lead:{
+      kicker:"大みそかの朝に発表、元日も継続",
+      title:"草津白根山の本白根山、噴火警戒レベル2に引き上げ　火口から約1キロは警戒",
+      plain:"群馬県の本白根山(もとしらねさん)で、地下の浅いところの揺れが増えました。気象庁は12月31日の朝、火口のまわりに近づかないよう求める段階へ警戒を1つ上げました。噴火したという発表ではなく、8時以降の揺れは少なくなっています。",
+      structure:["地下の浅い場所で揺れが増える","山がわずかにふくらむ動き","噴火の可能性がある","火口から約1キロは噴石に警戒"],
+      impact:{ who:"草津方面へ出かける人", t:"大きな噴石への警戒が呼びかけられているのは、火口からおおむね1キロの範囲。規制は地元自治体の指示に従う" },
+      terms:[
+        {w:"噴火警戒レベル", d:"火山の危険度と、とるべき行動を5段階で示したもの。2は「火口周辺規制」、5は「避難」"},
+        {w:"噴石", d:"噴火のときに飛んでくる石。大きいものは弧を描いて飛ぶ"}
+      ],
+      len:"5分", flag:"star", warn:"状況が変わる可能性あり",
+      src:[{name:"気象庁 噴火警報・火山の状況に関する解説情報(公共データ利用規約 PDL1.0・データをもとに作成)", url:"https://www.jma.go.jp/bosai/volcano/", primary:true}]
+    }},
+
+    { id:"game", label:"ゲーム", articles:[
+      {
+        title:"790円の『めっちゃカメレオン』、Steamの「もっとも売れた新作」上位12本に　販売は2200万本を突破",
+        plain:"真っ白な体に自分で絵を描き、景色にまぎれて隠れるかくれんぼゲームです。12月30日に出た2026年のまとめで、大作と並んで新作の売上のいちばん上のグループに入りました。12本の中での順位は公表されていません。",
+        structure:["790円で遊べる","口コミで広がる","2か月で2000万本","年末に2200万本を突破"],
+        terms:[{w:"Steam", d:"パソコン用ゲームをネットで買って遊べる、世界最大級のお店"}],
+        len:"2分", flag:"star",
+        src:[{name:"AUTOMATON", url:"https://automaton-media.com/articles/newsjp/20261230-487850/", primary:false},
+             {name:"4Gamer", url:"https://www.4gamer.net/games/007/G100712/20261230002/", primary:false}] },
+      {
+        title:"『FGO』2027年のお正月サーヴァントは蒼崎橙子　星5キャスターで登場",
+        plain:"スマホゲーム『Fate/Grand Order』に、同じ会社の別の物語で長く人気のある人形作りの魔術師が加わりました。発表のあと、元日の朝のXでは関連する言葉が2つトレンドに入っていました。",
+        terms:[{w:"サーヴァント", d:"このゲームで、プレイヤーと一緒に戦うキャラクター"},
+               {w:"キャスター", d:"魔術を得意とするキャラクターの分類"}],
+        len:"30秒", flag:"",
+        src:[{name:"AUTOMATON", url:"https://automaton-media.com/articles/newsjp/20270101-488035/", primary:false}] },
+      {
+        title:"『ウマ娘』にモーリス　姿の初公開から間を置かず、元日0時に育成ウマ娘として実装",
+        plain:"実在の競走馬をもとにしたゲームに、新しいキャラクターが加わりました。大みそかの夜に姿が発表され、年が明けた瞬間から使えるようになっています。元の馬は、国内だけでなく香港の大きなレースでも勝ちました。",
+        terms:[{w:"実装", d:"ゲームの中で実際に使えるようにすること"}],
+        len:"30秒", flag:"",
+        src:[{name:"AUTOMATON", url:"https://automaton-media.com/articles/newsjp/20270101-487887/", primary:false},
+             {name:"4Gamer", url:"https://www.4gamer.net/games/414/G041434/20261231001/", primary:false}] }
+    ]},
+
+    { id:"stream", label:"配信", articles:[
+      {
+        title:"にじさんじ加賀美ハヤトさん、YouTube登録者100万人　10時間半の配信で114曲",
+        plain:"「達しても達さなくても100曲歌う」と決めて始めた配信でした。100曲を歌い終えたとき、目標まであと7000人弱。そこから配信をのばし、大みそかに100万人へ届きました。",
+        structure:["100曲を歌う配信を始める","歌い終えてもあと7000人弱","配信を延長する","114曲で100万人に到達"],
+        who:[{n:"加賀美ハヤト", d:"2019年7月デビューの、にじさんじのVTuber。玩具会社の若い社長という設定で活動している"}],
+        terms:[{w:"にじさんじ", d:"ANYCOLORが運営するVTuberのグループ。VTuberはイラストや3Dの姿で配信する人"}],
+        len:"2分", flag:"star",
+        src:[{name:"ANYCOLOR(PR TIMES)", url:"https://prtimes.jp/main/html/rd/p/000001715.000030865.html", primary:true},
+             {name:"KAI-YOU", url:"https://kai-you.net/article/97590", primary:false}] },
+      {
+        title:"「ぶいすぽっ！フェス 2027」、10月9〜11日にGMOアリーナさいたまで開催",
+        plain:"ゲームの腕前で人気のVTuberグループが、グループ史上いちばん大きな会場で催しを開きます。その前に、7月は北海道、8月は福岡、9月は名古屋の商業施設を回ります。",
+        impact:{ who:"行ってみたい人", t:"チケットや内容の発表はこれから" },
+        terms:[{w:"ぶいすぽっ！", d:"ゲーム配信やeスポーツ大会への出場を中心に活動するVTuberグループ"},
+               {w:"GMOアリーナさいたま", d:"さいたまスーパーアリーナのこと"}],
+        len:"30秒", flag:"",
+        src:[{name:"4Gamer", url:"https://www.4gamer.net/games/991/G999111/20270101003/", primary:false}] },
+      {
+        title:"VTuberが「着たい服」を描き下ろしで見せるファッション誌『unveil』創刊",
+        plain:"配信で使う体に新しい服を着せるには、お金も時間もかかります。そこで、雑誌のイラストの中でなら気軽に着替えられる、と考えて作られた本です。冬コミで配られ、あとで通販も予定しています。",
+        structure:["配信用の新しい衣装は高くつく","イラストなら気軽に着られる","雑誌の形でお披露目する"],
+        who:[{n:"ChumuNote", d:"この雑誌を企画したVTuber。創刊号ではモデルも務めた"}],
+        terms:[{w:"冬コミ", d:"年末に東京ビッグサイトで開かれる、自作の本などを持ち寄る大きな催し"}],
+        len:"30秒", flag:"",
+        src:[{name:"KAI-YOU", url:"https://kai-you.net/article/97595", primary:false}] }
+    ]},
+
+    { id:"sns", label:"SNS・ネット", articles:[
+      {
+        title:"AIで作った103分の『鬼滅の刃』非公式アニメ、著作権の申し立てで削除",
+        plain:"公式のアニメがまだ描いていない最終決戦を、海外のクリエイターが生成AIを使い、1人で約5日で映像にしました。Xの投稿は約1700万回表示されましたが、YouTubeの動画は権利を持つ側の申し立てで消えました。作った人は責任は自分にあるとし、次は自分の物語を作るとしています。",
+        structure:["原作の続きをAIで映像化","Xで約1700万回表示","ソニー・ミュージックが申し立て","YouTubeから削除"],
+        terms:[{w:"著作権", d:"作品を作った人などが、勝手に使われないように持つ権利"},
+               {w:"生成AI", d:"指示を出すと、文章や絵、映像を作るAI"}],
+        len:"2分", flag:"star",
+        src:[{name:"KAI-YOU", url:"https://kai-you.net/article/97592", primary:false}] },
+      {
+        title:"Snapchat運営会社、未成年の安全をめぐる訴訟で39の州・地方と和解　最大5億ドル",
+        plain:"アメリカで若者に人気の写真・動画アプリが、子どもを守る対策が足りないと州などから訴えられていました。会社はお金を払い、10代の利用に時間の制限や夜間の制限を最初から付けると発表しました。",
+        structure:["州などが会社を訴える","39の州・地方と和解","10代の使い方に最初から制限"],
+        terms:[{w:"和解", d:"裁判の判決を待たず、話し合いで争いを終わらせること"},
+               {w:"Snapchat", d:"送った写真や動画が消えるのが特徴のアプリ"}],
+        len:"2分", flag:"",
+        src:[{name:"GIGAZINE", url:"https://gigazine.net/news/20270101-snapchat-to-pay-in-social-media-settlement/", primary:false},
+             {name:"Snap 公式発表(英語)", url:"https://newsroom.snap.com/snap-attorneys-general-new-protections-for-teens-on-snapchat", primary:true}] },
+      {
+        title:"【TikTokで話題】サカナクション「夜の踊り子」　発売から14年で配信ランキングの頂点へ",
+        plain:"インドネシアの伝統的なボートレースの映像に、この曲を合わせた短い動画がきっかけです。まねをする動画が広がり、本人も再現動画を投稿しました。年末年始も、昔のミュージックビデオの撮影の裏側などが話題になっています。",
+        structure:["ボートレースの映像に曲を合わせる","まねする動画が広がる","14年前の曲がヒット"],
+        who:[{n:"サカナクション", d:"山口一郎さんがボーカルを務めるロックバンド"}],
+        len:"30秒", flag:"",
+        src:[{name:"Real Sound", url:"https://realsound.jp/tech/2026/07/post-2461493.html", primary:false}] }
+    ]},
+
+    { id:"ent", label:"芸能", articles:[
+      {
+        title:"Netflix映画『シティーハンター2』、4月10日に配信決定　鈴木亮平さんが続投",
+        plain:"1980年代の人気漫画を実写にした映画の、2作目です。腕は立つが美女に弱い主人公と相棒が、新しい依頼に挑みます。元日に配信日が発表されました。",
+        who:[{n:"鈴木亮平", d:"主人公の冴羽獠を演じる俳優。2024年の1作目に続いての出演"},
+             {n:"森田望智", d:"相棒の槇村香を演じる俳優"}],
+        terms:[{w:"実写", d:"漫画やアニメの物語を、本物の人が演じて映像にすること"}],
+        len:"2分", flag:"star",
+        src:[{name:"KAI-YOU", url:"https://kai-you.net/article/97581", primary:false}] },
+      {
+        title:"アニメ『銀河特急 ミルキー☆サブウェイ』が舞台化　3月30日から東京・上野で",
+        plain:"専門学校の卒業制作から生まれた短編アニメの続編で、YouTubeの再生は合計1.5億回を超えています。今度は生身の俳優が演じます。4月11日までの上演です。",
+        structure:["卒業制作の短編が話題に","続編がテレビとYouTubeで広がる","2026年に劇場版","2027年春に舞台へ"],
+        who:[{n:"亀山陽平", d:"原作者。アニメでは監督・脚本・キャラクターデザインを手がけた"}],
+        len:"30秒", flag:"",
+        src:[{name:"KAI-YOU", url:"https://kai-you.net/article/97579", primary:false}] },
+      {
+        title:"大みそかの「超RIZIN.6」、シェイドゥラエフ選手が5度目の王座防衛",
+        plain:"名古屋で開かれた格闘技の大会で、王者が20歳の挑戦者をしりぞけました。もともとメインだった朝倉未来選手の試合は、相手のけがで中止になり、この試合がメインに繰り上がっていました。",
+        who:[{n:"ラジャブアリ・シェイドゥラエフ", d:"RIZINフェザー級の王者。海外団体PFLの王座も獲得している"},
+             {n:"秋元強真", d:"2024年にRIZINデビューした20歳の選手"}],
+        terms:[{w:"王座防衛", d:"チャンピオンが挑戦者に勝って、ベルトを守ること"}],
+        len:"30秒", flag:"",
+        src:[{name:"KAI-YOU", url:"https://kai-you.net/article/97577", primary:false}] }
+    ]},
+
+    { id:"trendent", label:"流行・エンタメ", nav:"流行E", genres:[
+      { g:"音楽",          s:"リアルタイム検索", items:[
+        { r:1, t:"AIZO — King Gnu", n:"紅白で披露。「君が代」を思わせるギターの出だしが話題" },
+        { r:2, t:"好きすぎて滅！ — M!LK", n:"紅白で披露。元日もテレビ出演で投稿が集まる" }
+      ] },
+      { g:"映画・ドラマ",    s:"リアルタイム検索 / Googleトレンド", items:[
+        { r:1, t:"ドラマ『相棒』元日スペシャル", n:"今夜9時。相棒だった神戸尊が再び登場。Google急上昇", link:"https://x.com/AibouNow/status/2138802413607792716" },
+        { r:2, t:"ドラマ『アンメット』の続編", n:"1月4日開始。主演の杉咲花さんが元日のクイズ番組に出演" },
+        { r:3, t:"映画『ちいかわ』", n:"興行収入は推定200億円との速報。公式発表は未確認" }
+      ] },
+      { g:"アニメ・マンガ",  s:"リアルタイム検索", items:[
+        { r:1, t:"『気になってる人が男じゃなかった』", n:"1月からアニメ放送。主題歌は米バンド、ニルヴァーナの曲", link:"https://x.com/kinioto_anime" },
+        { r:2, t:"歴史漫画『ヒストリエ』のアニメ", n:"放送日が近づく。1月8日に初回2話を連続で" },
+        { r:3, t:"格闘漫画『刃牙』", n:"SNSなどでコマを使うときの公式ルールが公開された" }
+      ] },
+      { g:"ゲーム",         s:"SteamCharts(PCのみ・第三者集計) / Googleトレンド", items:[
+        { r:1, t:"協力して戦う時代劇アクション(ゴースト・オブ・ヨウテイ Legends)", n:"PS Plusの1月分で追加料金なし。Google急上昇", link:"https://blog.ja.playstation.com/2026/12/31/20261231-psplus-freeplay-o/" },
+        { r:2, t:"ゾンビから4人で逃げる(Left 4 Dead 2)", n:"8割引きの280円、1月4日まで。同時に約4万4千人" },
+        { r:3, t:"仮想空間で集まって話す(VRChat)", n:"無料でVR機器なしでも入れる。同時に約7万5千人" }
+      ] },
+      { g:"本",            s:"リアルタイム検索「本 話題」", items:[
+        { r:1, t:"小説『羊と鋼の森』(宮下奈都)", n:"未年にちなみ、題名に羊が入る本として挙がる" },
+        { r:2, t:"俳優のエッセー『文・堺雅人』", n:"紅白の司会が話題になり、思い出す人が出た" }
+      ] },
+      { g:"スポーツ",       s:"Xトレンド / Googleトレンド急上昇", items:[
+        { r:1, t:"サッカー天皇杯、鹿島が優勝", n:"PK戦4-3でG大阪に勝利。クラブ22個目のタイトル", link:"https://x.com/atlrs_official/status/2138900638314672625" },
+        { r:2, t:"ニューイヤー駅伝、GMOが2連覇", n:"ゴール地点の「群馬県庁前」もXトレンド4位" },
+        { r:3, t:"バスケの富永啓生選手", n:"元日のクイズ番組で、ラグビーボールの3点シュートに成功" }
+      ] }
+    ]},
+
+    { id:"trendlife", label:"流行・くらし", nav:"流行L", genres:[
+      { g:"料理・グルメ",       s:"リアルタイム検索「レシピ 話題」", items:[
+        { r:1, t:"中国の家庭の水餃子", n:"作り方を全8ページで公開。生地を寝かせる間に具を刻む" },
+        { r:2, t:"おせちの残りをパンで食べる", n:"黒豆をトーストに。伊達巻はフレンチトースト風に焼く" },
+        { r:3, t:"バナナブレッド(栗原はるみさんのレシピ)", n:"米粉に替えても、もちっと焼けたという声" }
+      ] },
+      { g:"コスメ・美容",       s:"リアルタイム検索(コスメ・季節の実用品)", items:[
+        { r:1, t:"メイクを落とすオイル(オルビス)", n:"120mlで2200円。落ち方と洗い上がりの両立が話題" },
+        { r:2, t:"爪の手入れもできるハンドクリーム(無印良品)", n:"休みの日に爪用オイルと使い、手がきれいになったとの声" },
+        { r:3, t:"化粧水を洗面所に置いておく", n:"風呂上がりすぐに使え、続けやすかったという体験談" }
+      ] },
+      { g:"ガジェット・家電",    s:"リアルタイム検索「ガジェット 話題」", items:[
+        { r:1, t:"左右に分かれたキーボード(Cornix LP)", n:"「今年のベスト」に選び、2台目も買った人がいる" },
+        { r:2, t:"500円のガジェットケース(ダイソー)", n:"小型のギターアンプがぴったり入ったと報告" },
+        { r:3, t:"米国の巨大な家電見本市(CES 2027)", n:"1月6日から。新製品の話が増えそうと期待の声" }
+      ] },
+      { g:"買ってよかったもの",  s:"リアルタイム検索「買ってよかった」", items:[
+        { r:1, t:"手元を照らす小さな読書灯(ブックライト)", n:"「今年いちばん使った」との声" },
+        { r:2, t:"卵かけご飯の味になるたれ(ドン・キホーテ)", n:"加熱殺菌ずみ。生卵なしでも味は変わらないとの感想" },
+        { r:3, t:"甘酢しょうが(岩下の寿司がり)", n:"刺身に添えたら、とても合ったという感想" }
+      ] },
+      { g:"おでかけ",          s:"リアルタイム検索「持っていってよかった」「初詣 持ち物」", items:[
+        { r:1, t:"入院の荷物にS字フックと記名用ペン", n:"病室で役に立った。履き慣れた靴もよかったという体験談" },
+        { r:2, t:"初詣の行列に厚手の靴下", n:"待ち時間が長いと足元から冷えるため" },
+        { r:3, t:"人混みではリュックを前に", n:"スマホと財布は内ポケットへ、という初詣の知恵" }
+      ] },
+      { g:"ファッション",       s:"ファッションプレス(新作発表)", items:[
+        { r:1, t:"羊のアクセサリー(カナル4℃など)", n:"未年にちなんだ品。柵を跳び越える羊の指輪は13970円", link:"https://www.fashion-press.net/news/155036" },
+        { r:2, t:"洗って軽くした馬革の上着(アンセルム)", n:"1月2日発売、27万5000円。裾をベルトで締める形" },
+        { r:3, t:"たたんでポケットに入る中綿の上着(ノンネイティブ)", n:"1月3日発売、8万8000円。風を防ぐ生地" }
+      ] }
+    ]},
+
+    { id:"weather", label:"天気と暦", nav:"天気", articles:[
+    {
+      title:"東京のあす2日は晴れ　朝1度・昼10度、札幌はふぶく予報",
+      figtop:true,
+      figure:{ type:"table", caption:"あすの各地／出典: 気象庁 天気予報(加工して作成)",
+               cols:["地域","あすの天気","最高","最低"],
+               rows:[["札幌","雪でふぶく時々くもり","-3","-8"],
+                     ["仙台","くもり時々晴れ","2","-2"],
+                     ["東京","晴れ","10","1"],
+                     ["大阪","くもり時々晴れ","8","2"],
+                     ["福岡","くもり時々雨か雪","7","3"],
+                     ["那覇","くもり","16","13"]] },
+      lede:"きょう元日の東京は晴れで、昼過ぎまでは時々くもり。昼過ぎから夕方は、所により雨や雷雨の予報です。夜からは晴れて、あす2日も晴れの見込み。きょうの最高は15度ですが、あすは朝が1度、昼も10度までしか上がりません。札幌は、きょうもあすも雪でふぶく予報です。",
+      structure:["きょうから強い冬型の気圧配置になる","気圧の谷や寒気の影響を受ける","東京は昼過ぎから夕方、所により雨や雷雨","冬型が続き、あすの東京は晴れ"],
+      terms:[{w:"冬型の気圧配置", d:"日本の西に高気圧、東に低気圧がある並び方。冷たい北寄りの風が吹き、日本海側は雪、太平洋側は晴れになりやすい"},
+             {w:"寒気", d:"まわりより冷たい空気のかたまり"}],
+      len:"2分", flag:"star",
+      src:[ {name:"気象庁 天気予報(PDL1.0・加工して作成)", url:"https://www.jma.go.jp/bosai/", primary:true} ] },
+    {
+      title:"きょうの心得 — 初詣の帰りは、にわか雨と重なるかもしれない",
+      lede:"東京のきょうの降水確率は、昼までが10%、12時から18時が20%、夜は0%です。数字は低めですが、昼過ぎから夕方は所により雷を伴う雨の予報なので、折りたたみ傘の出番があるとすればこの時間です。あすの昼はきょうより5度低く、同じ上着だと寒く感じそうです。",
+      len:"30秒", flag:"",
+      src:[ {name:"気象庁 天気予報(PDL1.0・加工して作成)", url:"https://www.jma.go.jp/bosai/", primary:true} ] },
+    {
+      title:"きょうという日 — 「元日」は1日ぜんぶ、「元旦」はもともと朝だけ",
+      lede:"元日は1月1日のこと。元旦は、本来はその日の朝を指す言葉です。いまは1日全体の意味でも使われます。ちなみに、1月1日という日付そのものに、天文学の上で特別な意味はありません。フランス革命のころの暦では、いまの9月22日から24日ごろが1年の始まりでした。",
+      len:"1分", flag:"",
+      src:[ {name:"Wikipedia「元日」", url:"https://ja.wikipedia.org/wiki/%E5%85%83%E6%97%A5", primary:true} ] }
+  ] },
+
+    { id:"life", label:"生活・学び", articles:[
+      {
+        title:"【今日の1つ】検索でいちばん上に出たサイトが「公式」か、申し込む前に確かめる",
+        plain:"アメリカへ行くための申請を検索から済ませたら、約2万8000円を請求された、という相談がありました。使ったのは政府の公式サイトではなく、手続きを代わりにする業者のサイトでした。上に出たから公式、とは限りません。",
+        impact:{ who:"海外旅行の申請をする人", t:"手続きが済んだあとの返金は難しい。申し込む前の確認が大事" },
+        figure:{ type:"flow", caption:"出典: 国民生活センターの注意喚起をもとに作成",
+                 steps:["検索で出たサイトをすぐ信じない","公式サイトかどうかを確かめる","料金とキャンセル条件を読む","不安なら電話188に相談"] },
+        terms:[{w:"公式", d:"ここでは、その国の政府が自分で運営しているサイトのこと"}],
+        len:"2分", flag:"star",
+        src:[{name:"国民生活センター", url:"https://www.kokusen.go.jp/news/data/n-20261215_1.html", primary:true}] },
+      {
+        title:"2027年の祝休日　3連休は少なめ、ゴールデンウイークは暦どおりなら5連休",
+        plain:"2月、8月、11月は、祝日が週の半ばなどに来て連休になりません。一方で4月30日、5月6日、7日に休みを取れると、4月29日から11連休になります。法律の改正で変わる可能性はあります。",
+        figure:{ type:"table", caption:"土日が休みの場合／出典: nippon.com(内閣府の情報をもとに作成)をもとに作成",
+                 cols:["時期","連休","中身"],
+                 rows:[["1月9〜11日","3連休","成人の日"],
+                       ["3月20〜22日","3連休","春分の日の振替"],
+                       ["5月1〜5日","5連休","こどもの日まで"],
+                       ["7月17〜19日","3連休","海の日"],
+                       ["9月18〜20日","3連休","敬老の日"],
+                       ["10月9〜11日","3連休","スポーツの日"]] },
+        len:"30秒", flag:"",
+        src:[{name:"nippon.com", url:"https://www.nippon.com/ja/articles/-/10471", primary:false}] },
+      {
+        title:"泥をまとう新種のクモ、日本の妖怪「泥田坊」から命名　タイで発見",
+        plain:"体のほとんどを泥や砂でおおうクモが見つかり、学名に妖怪の名前が入りました。妖怪の泥田坊(どろたぼう)は一つ目ですが、このクモの目は8つです。なぜ泥をまとうのかは、まだ分かっていません。",
+        terms:[{w:"学名", d:"世界共通で使う、生き物の正式な名前"}],
+        len:"30秒", flag:"",
+        src:[{name:"GIGAZINE", url:"https://gigazine.net/news/20261231-cryptothele-dorotabo-spider/", primary:false}] }
+    ]},
+
+    { id:"tech", label:"テック・AI", articles:[
+      {
+        title:"SpaceX、月と地球を結ぶ通信網「Lunarlink」を計画　衛星605基を米当局に申請",
+        plain:"月でもインターネットとGPSのようなものを使えるようにする計画です。地球で使われている衛星ネット「Starlink」の技術を土台にします。いつ打ち上げるのか、いくらかかるのかは、申請書に書かれていません。",
+        structure:["衛星605基で月と地球を中継","月の上で高速通信","現在地や時刻も分かるようにする"],
+        terms:[{w:"Starlink", d:"空を飛ぶたくさんの衛星を使って、山や海でもネットにつながるサービス"},
+               {w:"GPS", d:"衛星の電波で、自分の居場所を知るしくみ"}],
+        len:"2分", flag:"star", warn:"申請の段階",
+        src:[{name:"GIGAZINE", url:"https://gigazine.net/news/20261230-spacex-lunarlink/", primary:false}] },
+      {
+        title:"独自エンジンのブラウザ「Ladybird」、Windows版が登場　まだテスト段階",
+        plain:"ホームページを見るソフトの心臓部を、ChromeやFirefoxから借りずに一から作っているのが特徴です。試した記事では、日本語のページもYouTubeも表示できました。ただし、うまく映らないページもあるそうです。",
+        impact:{ who:"試してみたい人", t:"完成前のテスト版なので、表示が崩れたり、動きが不安定になったりすることがある" },
+        terms:[{w:"ブラウザ", d:"ホームページを見るためのソフト。ChromeやSafariなど"},
+               {w:"エンジン", d:"ページの文字や絵を画面に組み立てる、ブラウザの中心部分"}],
+        len:"30秒", flag:"",
+        src:[{name:"GIGAZINE", url:"https://gigazine.net/news/20261231-ladybird-windows/", primary:false},
+             {name:"Ladybird 公式(英語)", url:"https://ladybird.org/posts/windows-alpha/", primary:true}] }
+    ]},
+
+    { id:"hobby", label:"趣味", articles:[
+    {
+      title:"競技かるた — 歌の出だしの数文字で札を取り合う「畳の上の格闘技」",
+      lede:"百人一首の札を使って、1対1で取り合う競技です。上の句が読まれたら、下の句が書かれた札を相手より先に取り、自分の陣地の25枚を先に無くしたほうが勝ちます。始めるのに要るのは百人一首の札と、決まった出だしを覚えることです。",
+      body:[
+        "場に並ぶのは100枚のうち50枚だけですが、歌は100首ぜんぶから読まれます。場に無い札の歌で手を出すと、お手つきになります。",
+        "100首のうち86首は、3文字目までで、どの札か決まります。「む」「す」「め」「ふ」「さ」「ほ」「せ」で始まる7首は、最初の1文字だけで決まります。",
+        "1試合は、札の場所を覚える時間も入れておよそ90分です。全国クラスの大会を勝ち進むと、これを最大で5試合から7試合くり返します。",
+        "ルールをそろえたのは、1904年、黒岩涙香というジャーナリストでした。いまは毎年1月、滋賀県の近江神宮で日本一を決める試合があります。"
+      ],
+      img:{ src:"assets/01-karuta.jpg", alt:"白い台に散らばった、ひらがなだけの取り札と、手前に重ねた絵入りの読み札", caption:"ひらがなだけの札が取り札、手前の絵入りが読み札",
+            credit:"Ceridwen / CC BY-SA 2.0 FR / Wikimedia Commons" },
+      len:"2分", flag:"",
+      src:[ {name:"Wikipedia「競技かるた」", url:"https://ja.wikipedia.org/wiki/%E7%AB%B6%E6%8A%80%E3%81%8B%E3%82%8B%E3%81%9F", primary:true},
+            {name:"Wikipedia「決まり字」", url:"https://ja.wikipedia.org/wiki/%E6%B1%BA%E3%81%BE%E3%82%8A%E5%AD%97"} ] }
+  ] },
+
+    { id:"general", label:"総合", articles:[
+      {
+        title:"2027年の新成人は110万人　2年ぶりの増加も、過去4番目の少なさ",
+        plain:"1月1日の時点で18歳の人は、去年より1万人増えました。それでも、統計のある1968年以降でいちばん多かった1970年の半分もいません。総人口に占める割合は0.90%です。",
+        figure:{ type:"bars", unit:"万人", caption:"新成人の人口。2022年までは20歳、2024年からは18歳／出典: 「人口推計」(総務省統計局)をもとに作成",
+                 items:[{label:"1970年", value:246},{label:"1987年", value:136},{label:"2000年", value:164},{label:"2024年", value:106},{label:"2026年", value:109},{label:"2027年", value:110}] },
+        terms:[{w:"新成人", d:"新しく大人の年齢になった人。2022年に成人年齢が20歳から18歳に下がった"}],
+        len:"2分", flag:"star",
+        src:[{name:"総務省統計局 統計トピックスNo.150(加工して作成)", url:"https://www.stat.go.jp/data/jinsui/topics/topi1500.html", primary:true},
+             {name:"nippon.com", url:"https://www.nippon.com/ja/articles/-/59351", primary:false}] },
+      {
+        title:"未年生まれは987万人　最多は今年60歳になる1967年生まれの185万人",
+        plain:"今年の年男・年女にあたる人の数です。いちばん若い12歳は100万人で、60歳より85万人も少なくなっています。十二支の中では9番目の多さで、いちばん多いのは丑年の1071万人でした。",
+        terms:[{w:"年男・年女", d:"生まれた年の干支が、その年と同じ人。12年に1度まわってくる"}],
+        len:"30秒", flag:"",
+        src:[{name:"総務省統計局 統計トピックスNo.150(加工して作成)", url:"https://www.stat.go.jp/data/jinsui/topics/topi1500.html", primary:true}] }
+    ]},
+
+    { id:"money", label:"経済・金融", articles:[
+      {
+        title:"子ども1人の学習費、公立小で年38万5555円　2年前の前回調査から約1万9000円増",
+        plain:"学校に払うお金、給食費、塾や習い事をぜんぶ合わせて、家庭が1年に使った金額です。公立の小学校でも、月にならすと3万円を超えます。幼稚園から高校までの15年間では、すべて公立で約634万円、すべて私立で約2249万円です。",
+        figure:{ type:"bars", unit:"万円", caption:"子ども1人の年間の学習費総額(2025年度)／出典: 文部科学省「令和7年度子供の学習費調査」をもとに作成",
+                 items:[{label:"公立小学校", value:38.6},{label:"公立中学校", value:56.4},{label:"私立小学校", value:204},{label:"私立中学校", value:181.4}] },
+        terms:[{w:"学習費", d:"授業料や教材費、給食費、塾や習い事の費用を合わせたもの"}],
+        len:"2分", flag:"star",
+        src:[{name:"文部科学省「令和7年度子供の学習費調査」", url:"https://www.mext.go.jp/b_menu/toukei/chousa03/gakushuuhi/kekka/k_detail/mext_00003.html", primary:false}] },
+      {
+        title:"台湾のPCメーカー3社、在庫が前年の約2.4倍に　メモリ高騰で「物はあるのに高い」",
+        plain:"部品がもっと値上がりする前にと、メーカーが早めに買い込みました。一方で、お客さんは高くなったパソコンを買い控えています。9月末の在庫は、3社合わせて約3兆2000億円分でした。現地メディアの報道です。",
+        structure:["メモリやSSDが値上がり","メーカーは部品を買い込む","お客さんは買い控える","在庫がふくらむ"],
+        terms:[{w:"在庫", d:"まだ売れていない商品や、使う前の部品"},
+               {w:"メモリ", d:"パソコンが作業中のデータを一時的に置く部品"}],
+        len:"2分", flag:"",
+        src:[{name:"AUTOMATON(台湾・科技新報の報道を紹介)", url:"https://automaton-media.com/articles/newsjp/20261230-487896/", primary:false}] }
+    ]},
+
+    { id:"world", label:"国際", articles:[
+    {
+      title:"ナイジェリアの「イボ語」、話せても書けない人が多い　オンライン教室で書き方を広める",
+      plain:"ナイジェリア南東部で主に話されている「イボ語」を、ネットでももっと使えるようにしようとしている人がいる、という記事です。話せても、うまく書けない人が多いと気づいて、オンラインの教室を開きました。イボ語を選べない機器がまだあり、文字を打つと自分の名前にまで、まちがいを示す赤い線が出るそうです。地域ごとの言い方の違いも多く、「自分の地域の言い方で作ってほしい」という声がよく届きます。",
+      structure:["イボ語をうまく書けない人が多い","書き方の教育を広めると決める","だれでも学べるオンライン教室を開く","話す人どうしがつながる場も作っている"],
+      terms:[{w:"イボ語", d:"ナイジェリアの南東部を中心に話されている言葉"}],
+      warn:"英語ソース",
+      len:"1分", flag:"",
+      src:[ {name:"Global Voices(CC BY 3.0・英語記事を要約して作成)｜原題: Q&A: Meet Onyekachi Ogbu, Igbo language activist", url:"https://globalvoices.org/2026/12/26/qa-meet-onyekachi-ogbu-igbo-language-activist/", primary:true} ] }
+  ] },
+
+    { id:"explain", label:"解説", explain:{
+      title:"なぜ1966年だけ、生まれた子どもが急に減ったのか",
+      lede:"今年の未年生まれで最も多いのは1967年生まれでした。そのひとつ前の1966年は、逆に出生数が大きく落ち込んだ年です。原因は「丙午(ひのえうま)」という60年に1度の年にまつわる迷信だとされます。",
+      why:"2026年が、その60年ぶりの丙午でした。1987年の新成人が136万人と少ないのも、1966年生まれが20歳になった年だからです。",
+      points:[
+        "もとは江戸時代の初めの作り話。「この年に生まれた女性は気性が激しい」という話が、人形浄瑠璃などで広まった。根拠はない",
+        "昭和に大きく減ったのは、みんなが迷信を信じたからとは限らない。新聞やテレビがさかんに取り上げ、当時は出産の間隔をあける計画出産もすすめられていた",
+        "多くは「産まなかった」のではなく「年をずらした」とみられる。前の年と次の年は、合わせて約21万人多く生まれている"
+      ],
+      figure:{ type:"timeline", caption:"想定される出生数との差／出典: nippon.com(計量社会学者・吉川徹さんの分析)をもとに作成",
+               items:[{t:"1965年", label:"想定より約8万7000人多い"},
+                      {t:"1966年 丙午", label:"想定より約41万4000人少ない"},
+                      {t:"1967年 未年", label:"想定より約12万3000人多い"}] },
+      enough:"「迷信をきっかけに、多くの夫婦が産む年をずらした。だから前後の年は増えた」まで分かれば十分。",
+      len:"5分", flag:"star",
+      src:[{name:"nippon.com「日本でだけ起こった1966年の特異な出生減を読み解く」", url:"https://www.nippon.com/ja/articles/-/6995", primary:false},
+           {name:"総務省統計局 統計トピックスNo.150(加工して作成)", url:"https://www.stat.go.jp/data/jinsui/topics/topi1500.html", primary:true}]
+    }},
+
+    { id:"last", label:"最終", articles:[
+      {
+        title:"次の紙面は 1月4日(月)",
+        lede:"月・水・金に紙面を作って、その日の夜に https://kuzilive.github.io/news/ に置いています。",
+        len:"30秒", flag:"" },
+      {
+        title:"ニュースを募集しています",
+        lede:"気になったニュースを、ソースのURLと一緒に https://forms.gle/LKYrXsCGRGFyNXzA6 から送ってください。条件を満たしたものは「読者から」の面で紹介します。",
+        len:"30秒", flag:"" },
+      {
+        title:"間違いに気づいたら",
+        lede:"短い時間で組んでいるので、間違いが混ざることがあります。気づいたことがあれば、同じフォームから教えてください。",
+        len:"30秒", flag:"" }
+    ]}
+  ]
+};
+</script>
+
+<div id="stage"></div>
+
+<div id="notes" role="complementary" aria-label="主用ノート"></div>
+
+<div id="help">
+  <table>
+    <tr><td><kbd>→</kbd> <kbd>Space</kbd></td><td>次の面</td></tr>
+    <tr><td><kbd>←</kbd></td><td>前の面</td></tr>
+    <tr><td><kbd>1</kbd>…<kbd>9</kbd></td><td>面を直接開く</td></tr>
+    <tr><td><kbd>n</kbd></td><td>主用ノート(配信には映らない)</td></tr>
+    <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>面の中をスクロール</td></tr>
+    <tr><td><kbd>?</kbd> <kbd>Esc</kbd></td><td>この一覧</td></tr>
+  </table>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const el  = (h) => { const t = document.createElement("template"); t.innerHTML = h.trim(); return t.content.firstElementChild; };
+
+  /* ---------- 部品 ---------- */
+  const flags = a => {
+    const out = [];
+    if (a.flag === "star")  out.push(`<span class="star" title="今日の推し">★</span>`);
+    if (a.flag === "later") out.push(`<span class="later" title="余ったら">△</span>`);
+    if (a.upd)  out.push(`<span class="upd-tag" title="前回までに扱ったネタの続き">続報</span>`);
+    if (a.len)  out.push(`<span class="len${/5分|深掘/.test(a.len) ? " long" : ""}">${esc(a.len)}</span>`);
+    if (a.warn) out.push(`<span class="caution">${esc(a.warn)}</span>`);
+    return out.length ? `<div class="flags">${out.join("")}</div>` : "";
+  };
+
+  const figure = img => img && img.src
+    ? `<figure>
+         <img src="${esc(img.src)}" alt="${esc(img.alt || "")}">
+         <figcaption>${esc(img.caption || "")}${
+            img.credit ? ` <span class="cr">／${esc(img.credit)}</span>` : ""}</figcaption>
+       </figure>`
+    : "";
+
+  /* URLはリンクにする。配信では押せないが、Webに載せたときに
+     元記事へ辿れることが引用の形を保つ(鉄則2・3、CC BY の表示義務) */
+  const link = u => u
+    ? `<a class="u" href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`
+    : "";
+
+  const sources = src => {
+    if (!src || !src.length) return "";
+    const rows = src.map(s => s.primary === false
+      ? `<div><span class="unconfirmed">一次未確認</span> ${esc(s.name)}　${link(s.url)}</div>`
+      : `<div><b>${esc(s.name)}</b>　${link(s.url)}</div>`).join("");
+    return `<div class="src">${rows}</div>`;
+  };
+
+  /* かんたんに言うと = 記事の本体。
+     note と違って主用ノートではなく、視聴者に見せる。n キーでは隠れない。
+       plain     … 何の話かを1〜3文
+       terms     … その文に出た言葉の意味。最大3語
+       structure … しくみ。["原因","中間","結果"] を矢印で繋いで出す。最大4つ */
+  const plain = a => {
+    const ts = (a.terms || []).filter(t => t && t.w);
+    const st = (a.structure || []).filter(Boolean);
+    if (!a.plain && !ts.length && !st.length) return "";
+    /* ⚠ ラベルは plain があるときだけ出す(2026-09-09に直した)。
+       天気面・趣味面・最終面は **plain を書かない**決まりだが、
+       天気面は「気象台が書いた"なぜ"」を出すために structure と terms を書く。
+       ラベルを無条件に出していたため、**中身が矢印と用語だけの
+       「かんたんに言うと」が天気面に出ていた。**
+       `check-html.py` は plain キーの有無しか見ないので、これは検査を素通りする。 */
+    return `<div class="plain">
+      ${a.plain ? `<span class="lb">かんたんに言うと</span><p>${esc(a.plain)}</p>` : ""}
+      ${st.length ? `<div class="flow">${
+        st.map(s => `<span>${esc(s)}</span>`).join(`<i>▶</i>`)}</div>` : ""}
+      ${ts.length ? `<div class="terms">${
+        ts.map(t => `<div><b>${esc(t.w)}</b>＝${esc(t.d)}</div>`).join("")}</div>` : ""}
+    </div>`;
+  };
+
+  /* 自分にどう来るか。2026-08-31に追加。**任意**。
+       impact:{ who:"〜を使っている人", t:"どう来るか" }  (who は省略可)
+     推測になる記事(決算・海外の出来事・健康)には付けない。
+     付けたときは structure の最後を因果で締める(同じことを二度書かない) */
+  const mine = a => {
+    const m = a.impact;
+    if (!m || !m.t) return "";
+    return `<div class="mine"><span class="lb">自分にどう来るか</span>${
+      m.who ? `<span class="wo">${esc(m.who)}：</span>` : ""}${esc(m.t)}</div>`;
+  };
+
+  /* 前回からの新着。既出のネタを載せるときだけ書く。
+       upd:{ prev:"8/22", new:"新しいのは〜" }
+     new が書けない(=新着が無い)なら、そのネタは紙面に載せずに落とす。
+     視聴者にも見せる。常連には「前回の続き」、初見には「何が動いたか」になる */
+  const updated = a => {
+    const u = a.upd;
+    if (!u || !u.new) return "";
+    return `<div class="upd"><span class="lb">前回からの新着${
+      u.prev ? `　<span class="pv">（${esc(u.prev)}の続き）</span>` : ""
+    }</span><p>${esc(u.new)}</p></div>`;
+  };
+
+  /* 登場人物。芸能・配信面の、人が主語の記事では必須(CLAUDE.md「登場人物」)。
+     名前は鉄則7と配信面の線引きを通ったものだけ。最大2人 */
+  const people = a => {
+    const ws = (a.who || []).filter(w => w && w.n);
+    if (!ws.length) return "";
+    return `<div class="who"><span class="lb">登場人物</span>${
+      ws.map(w => `<div><b>${esc(w.n)}</b>　<span class="d">${esc(w.d || "")}</span></div>`)
+        .join("")}</div>`;
+  };
+
+  const article = (a, isLead) => {
+    const hl = `${flags(a)}
+      <h2 class="hl">${isLead && a.kicker ? `<span class="kicker">${esc(a.kicker)}</span>` : ""}${esc(a.title)}</h2>`;
+    const ledeP = a.lede ? `<p class="lede">${esc(a.lede)}</p>` : "";
+    const head = `${hl}${ledeP}`;
+    const body = `${(a.body || []).map(p => `<p>${esc(p)}</p>`).join("")}`;
+
+    // 一面のリードだけ、画像を横に置いた2カラムにする。
+    // figureSVG は解説面専用ではない。どの面の記事でも a.figure を書けば図が出る
+    // (報道写真が使えない以上、図解が紙面に絵を入れる主要な手段なので塞がない)
+    // 「かんたんに言うと」は見出し・リードの直後。本文にぶつかる前に置く
+    // figtop:true は図を見出しの直後(リードより前)へ上げる。天気面の「各地の天気」の表が
+    // これで、**表を読みに来る面なので、文章より先に出す**(2026-09-03。主の判断)
+    const inner = isLead
+      ? `${head}${plain(a)}${mine(a)}${updated(a)}${people(a)}<div class="leadwrap"><div class="body">${body}${sources(a.src)}</div><div>${figure(a.img)}${figureSVG(a.figure)}</div></div>`
+      : a.figtop
+        ? `${hl}${figureSVG(a.figure)}${ledeP}${plain(a)}${mine(a)}${updated(a)}${people(a)}${figure(a.img)}<div class="body">${body}</div>${sources(a.src)}`
+        : `${head}${plain(a)}${mine(a)}${updated(a)}${people(a)}${figure(a.img)}<div class="body">${body}</div>${figureSVG(a.figure)}${sources(a.src)}`;
+
+    return `<article class="${isLead ? "is-lead lead" : ""}${a.wide ? " wide" : ""}">${inner}</article>`;
+  };
+
+  /* 流行面。記事ではなく一覧なので article() を通さない。
+     1ジャンル1枚のカードに順位を3件。**名前だけ並べても何も話せない**ので、
+     1件ずつ一言(n)を必ず付ける。
+     link(コンテンツへのURL)は紙面に出さない。主が script.md からコピペする */
+  const trendPage = gs => `<div class="trend">${(gs || []).map(x => {
+    const its = (x.items || []).filter(i => i && i.t);
+    return `<div class="card">
+      <div class="g">${esc(x.g)}</div>
+      ${its.length
+        ? `<ol class="rank">${its.map(i => `<li><span class="r">${
+             esc(i.r == null ? "" : String(i.r))}</span><span class="t">${esc(i.t)}</span>${
+             i.n ? `<span class="n">${esc(i.n)}</span>` : ""}</li>`).join("")}</ol>`
+        : `<div class="none">—</div>`}
+      ${x.s ? `<div class="s">${esc(x.s)}</div>` : ""}
+    </div>`;
+  }).join("")}</div>`;
+
+  const briefs = b => (!b || !b.items || !b.items.length) ? "" : `
+    <div class="briefs">
+      <h3>${esc(b.title || "短信")}</h3>
+      <ul>${b.items.map(i => `<li>${esc(i.t)}<span class="b-src">${esc(i.s || "")}　${link(i.u)}</span></li>`).join("")}</ul>
+    </div>`;
+
+  /* ---------- 図解の部品 ----------
+     SVGを毎回手書きさせると必ず壊れるので、型を5つ用意してデータだけ受け取る。
+     table だけはSVGではなくHTMLの表を返す(figureSVG の囲みはそのまま効く)。
+     報道写真が使えない以上、図解は紙面に絵を入れる主要な手段になる。 */
+
+  // SVGには自動改行が無いので、文字数で切って tspan を積む
+  const tsp = (text, x, y, per, lh) => {
+    const s = String(text ?? ""), out = [];
+    for (let i = 0; i < s.length; i += per) out.push(s.slice(i, i + per));
+    return out.map((l, i) => `<tspan x="${x}" y="${y + i * lh}">${esc(l)}</tspan>`).join("");
+  };
+  const lineCount = (text, per) => Math.max(1, Math.ceil(String(text ?? "").length / per));
+
+  const FIG = {
+    // 時系列。「いつ何が起きたか」に使う
+    timeline(f) {
+      const items = f.items || [];
+      let y = 26, rows = "";
+      for (const it of items) {
+        const n = lineCount(it.label, 26);
+        rows += `<circle cx="96" cy="${y}" r="7" style="fill:var(--accent)"/>
+          <text x="82" y="${y + 5}" text-anchor="end" style="fill:var(--ink-soft);font:600 15px system-ui,sans-serif">${esc(it.t)}</text>
+          <text style="fill:var(--ink);font:700 17px serif">${tsp(it.label, 116, y + 6, 26, 22)}</text>`;
+        y += 22 * n + 26;
+      }
+      return `<svg viewBox="0 0 600 ${y}" role="img">
+        <line x1="96" y1="26" x2="96" y2="${y - 26}" style="stroke:var(--rule-thin);stroke-width:2"/>${rows}</svg>`;
+    },
+
+    // 横棒。順位・件数・ブクマ数など「数の大小」に使う
+    bars(f) {
+      const items = f.items || [];
+      const max = Math.max(...items.map(i => +i.value || 0), 1);
+      const X = 8, W = 560;
+      let y = 18, rows = "";
+      for (const it of items) {
+        const w = Math.max(3, (+it.value || 0) / max * W);
+        rows += `<text x="${X}" y="${y}" style="fill:var(--ink);font:700 17px serif">${esc(it.label)}</text>
+          <text x="${X + W}" y="${y}" text-anchor="end" style="fill:var(--accent);font:800 18px system-ui,sans-serif">${esc(it.value)}${esc(f.unit || "")}</text>
+          <rect x="${X}" y="${y + 8}" width="${w}" height="16" style="fill:var(--accent)"/>
+          <rect x="${X}" y="${y + 8}" width="${W}" height="16" style="fill:none;stroke:var(--rule-thin)"/>`;
+        y += 54;
+      }
+      return `<svg viewBox="0 0 576 ${y - 20}" role="img">${rows}</svg>`;
+    },
+
+    // 対比。賛否が割れる話題の「両側の言い分」に使う
+    compare(f) {
+      const col = (c, x) => {
+        let y = 30, s = `<text x="${x + 130}" y="${y}" text-anchor="middle" style="fill:var(--paper);font:800 18px system-ui,sans-serif">${esc(c.title)}</text>`;
+        y += 32;
+        for (const it of (c.items || [])) {
+          const n = lineCount(it, 20);
+          s += `<text style="fill:var(--ink);font:400 16px serif">${tsp("・" + it, x + 10, y, 20, 21)}</text>`;
+          y += 21 * n + 12;
+        }
+        return { s, y };
+      };
+      const L = col(f.left || {}, 0), R = col(f.right || {}, 300);
+      const H = Math.max(L.y, R.y) + 10;
+      return `<svg viewBox="0 0 576 ${H}" role="img">
+        <rect x="0" y="8" width="270" height="30" style="fill:var(--rule)"/>
+        <rect x="300" y="8" width="270" height="30" style="fill:var(--accent)"/>
+        <line x1="285" y1="8" x2="285" y2="${H - 6}" style="stroke:var(--rule-thin);stroke-width:1;stroke-dasharray:4 4"/>
+        ${L.s}${R.s}</svg>`;
+    },
+
+    // 流れ。制度・手続き・因果の「順番」に使う
+    flow(f) {
+      const steps = f.steps || [];
+      let y = 6, rows = "";
+      for (let i = 0; i < steps.length; i++) {
+        const n = lineCount(steps[i], 30), h = 22 * n + 22;
+        rows += `<rect x="8" y="${y}" width="560" height="${h}" style="fill:none;stroke:var(--rule);stroke-width:2"/>
+          <text style="fill:var(--ink);font:700 17px serif">${tsp(steps[i], 24, y + 28, 30, 22)}</text>`;
+        y += h;
+        if (i < steps.length - 1) {
+          rows += `<path d="M288 ${y + 4} l0 16 m-7 -7 l7 7 l7 -7" style="stroke:var(--accent);stroke-width:2.5;fill:none"/>`;
+          y += 26;
+        }
+      }
+      return `<svg viewBox="0 0 576 ${y + 6}" role="img">${rows}</svg>`;
+    },
+
+    // 表。地域ごとの天気のように「同じ項目を、同じ形で並べて比べる」ものに使う。
+    // cols は見出しの行、rows は1行ぶんの配列。1列目が行の見出しになる。
+    // 2列目だけ文章を想定して左寄せ、それ以外は数字として右寄せで出る。
+    table(f) {
+      const head = (f.cols || []).map(c => `<th scope="col">${esc(c)}</th>`).join("");
+      const body = (f.rows || []).map(r => `<tr>${(r || []).map((c, i) =>
+        i === 0 ? `<th scope="row">${esc(c)}</th>` : `<td>${esc(c)}</td>`).join("")}</tr>`).join("");
+      if (!body) return "";
+      return `<table class="figtab">${head ? `<thead><tr>${head}</tr></thead>` : ""}<tbody>${body}</tbody></table>`;
+    }
+  };
+
+  const figureSVG = f => {
+    if (!f || !FIG[f.type]) return "";
+    let svg = "";
+    try { svg = FIG[f.type](f); } catch (_) { return ""; }   // 図が壊れても紙面は落とさない
+    return `<figure class="fig">${svg}${f.caption ? `<figcaption>${esc(f.caption)}</figcaption>` : ""}</figure>`;
+  };
+
+  /* ---------- クイズ面(答えはキーを押すまで伏せる) ---------- */
+  const quizPage = list => `<div class="quiz">${(list || []).map((q, i) => `
+    <div class="q" data-q="${i}">
+      <span class="no">第${i + 1}問</span>
+      <div class="qt">${esc(q.q)}</div>
+      ${q.choices ? `<ol>${q.choices.map(ch => `<li>${esc(ch)}</li>`).join("")}</ol>` : ""}
+      <div class="ans">
+        <div class="cover">クリック / <b>A</b> キーで答え</div>
+        <div class="real">
+          <div class="a">${esc(q.answer)}</div>
+          ${q.note ? `<div class="why">${esc(q.note)}</div>` : ""}
+          ${q.src ? `<div class="s">${esc(q.src.name)}　${esc(q.src.url)}</div>` : ""}
+        </div>
+      </div>
+    </div>`).join("")}</div>`;
+
+  /* ---------- 解説面 ---------- */
+  const explainPage = e => `<div class="explain">
+    <div class="head">
+      <h2>${esc(e.title)}</h2>
+      ${e.lede ? `<p class="lede">${esc(e.lede)}</p>` : ""}
+    </div>
+    <div>
+      ${e.why ? `<div class="why"><b>なぜ今これが話題なのか</b><br>${esc(e.why)}</div>` : ""}
+      <ol class="pt">${(e.points || []).map(p => `<li>${esc(p)}</li>`).join("")}</ol>
+    </div>
+    <div>${figureSVG(e.figure)}</div>
+    ${e.enough ? `<div class="enough"><b>ここまで分かれば十分</b>${esc(e.enough)}</div>` : ""}
+    <div style="grid-column:1 / -1">${sources(e.src)}</div>
+  </div>`;
+
+  /* ---------- 目次面「本日のトピック」を自動生成する ---------- */
+  // PAPER には書かない。各面のデータから毎回組み立てるので、面を増やせば勝手に追随する。
+  const body_ = PAPER.pages || [];
+  // 目次と主用ノートを、面の種類によらず同じ形で扱えるようにする
+  const all = p => {
+    if (p.explain) return [p.explain];
+    if (p.quiz)    return p.quiz.map((q, i) => ({ title:`第${i + 1}問 ${q.q}`, len:q.len || "2分", note:q.note }));
+    if (p.genres)  return p.genres.map(x => {
+      const top = (x.items || []).filter(i => i && i.t)[0];
+      return { title:`${x.g}　${top ? top.t : "—"}`,
+               len:x.len || "30秒", flag:x.flag, note:x.note };
+    });
+    return [p.lead, ...(p.articles || [])].filter(Boolean);
+  };
+
+  // "30秒" / "2分" / "5分" を分に直す。尺の合計を出して主が配分を判断できるようにする
+  const mins = a => {
+    const s = String(a.len || "");
+    const m = s.match(/(\d+(?:\.\d+)?)\s*分/);
+    if (m) return parseFloat(m[1]);
+    const sec = s.match(/(\d+)\s*秒/);
+    return sec ? parseInt(sec[1], 10) / 60 : 0;
+  };
+
+  const card = (p, idx) => {
+    const list  = all(p);
+    const star  = list.find(a => a.flag === "star");
+    const rest  = list.filter(a => a !== star);
+    const total = list.reduce((s, a) => s + mins(a), 0);
+    const warns = list.filter(a => a.warn).length;
+    const upds  = list.filter(a => a.upd).length;
+    return `
+      <div class="card" data-go="${idx}">
+        <h3><span class="n">${idx}</span>${esc(p.label)}</h3>
+        ${star ? `<div class="top"><span class="star">★</span>${
+            star.upd ? `<span class="upd-tag">続報</span> ` : ""}${esc(star.title)}</div>` : ""}
+        ${list.length
+          ? `<ul>${rest.map(a =>
+              `<li class="${a.warn ? "warn" : ""}">${a.flag === "later" ? "△ " : ""}${
+                a.upd ? "続 " : ""}${esc(a.title)}</li>`).join("")}</ul>`
+          : `<div class="none">—</div>`}
+        <div class="tally">
+          <span>${list.length}本</span>
+          <span>計 <b>${Math.round(total)}</b>分</span>
+          ${upds ? `<span>続報 ${upds}</span>` : ""}
+          ${warns ? `<span>要注意 ${warns}</span>` : ""}
+        </div>
+      </div>`;
+  };
+
+  const tocSheet = () => {
+    const list  = body_.flatMap(all);
+    const stars = list.filter(a => a.flag === "star");
+    const grand = Math.round(list.reduce((s, a) => s + mins(a), 0));
+    const smin  = Math.round(stars.reduce((s, a) => s + mins(a), 0));
+    const warns = list.filter(a => a.warn).length;
+    return `<div class="toc">
+      <div class="tocsum">
+        <span>全 <span class="big">${list.length}</span> 本</span>
+        <span>総尺 <span class="big">${grand}</span> 分</span>
+        <span>★ ${stars.length}本 <span class="big">${smin}</span> 分</span>
+        ${list.filter(a => a.upd).length ? `<span>続報 ${list.filter(a => a.upd).length}本</span>` : ""}
+        ${warns ? `<span class="warnlist">要注意 ${warns}件</span>` : ""}
+        <span style="margin-left:auto;opacity:.65">尺は目安。多すぎたら△から落とす</span>
+      </div>
+      ${body_.map((p, i) => card(p, i + 1)).join("")}
+    </div>`;
+  };
+
+  /* ---------- 面を組む ---------- */
+  const pages = [{ id:"toc", label:"本日のトピック", nav:"トピック", toc:true }, ...body_];
+  const stage = document.getElementById("stage");
+  // Webに置いたときだけ注記を出す。OBS(file://)と手元での確認には出さない
+  if (location.protocol === "http:" || location.protocol === "https:")
+    document.body.classList.add("on-web");
+
+  const navHTML = pages.map((p, i) =>
+    `<span data-go="${i}" class="${i === 0 ? "cur" : ""}">${i ? i + "." : ""}${esc(p.nav || p.label)}</span>`).join("");
+
+  stage.innerHTML = pages.map((p, i) => {
+    const arts = p.articles || [];
+    let sheet;
+
+    if (p.toc) {                                    // 本日のトピック(自動生成)
+      sheet = tocSheet();
+    } else if (p.quiz) {                            // クイズ(答えは伏せた状態で描く)
+      sheet = quizPage(p.quiz);
+    } else if (p.genres) {                          // 流行(ジャンル別トレンド)
+      sheet = trendPage(p.genres);
+    } else if (p.explain) {                         // 解説
+      sheet = explainPage(p.explain);
+    } else if (p.lead) {                            // 一面
+      sheet = `<div class="grid two">
+                 ${article(p.lead, true)}
+                 ${arts.map(a => article(a, false)).join("")}
+                 ${briefs(p.briefs)}
+               </div>`;
+    } else {
+      const cols = arts.length <= 2 ? " two" : "";
+      sheet = `<div class="grid${cols}">
+                 ${arts.length ? arts.map(a => article(a, false)).join("")
+                               : `<article><div class="none">—</div></article>`}
+                 ${briefs(p.briefs)}
+               </div>`;
+    }
+
+    return `
+      <section class="page${i === 0 ? " on" : ""}" id="pg-${esc(p.id)}" data-i="${i}">
+        <header class="masthead">
+          <div class="title">くじら<span class="dot">・</span>新聞</div>
+          <div class="meta">
+            ${esc(PAPER.date)}(${esc(PAPER.dow)}) ${esc(PAPER.edition || "")}<br>
+            ${esc(PAPER.issue || "")}　${esc(PAPER.weather || "")}
+          </div>
+          <div class="spacer"></div>
+          <div class="pagelabel">${esc(p.label)}</div>
+        </header>
+        <div class="sheet">${sheet}</div>
+        <footer class="foot">
+          <div class="nav">${navHTML}</div>
+          <div class="spacer"></div>
+          <a class="home" href="../">号一覧</a>
+          <div class="pager"><span data-step="-1">‹ 前</span><span data-step="1">次 ›</span></div>
+          <div class="disclaimer">この新聞はAIで自動生成しており誤りを含んでいる可能性があります。あくまで個人的な実験として作成しております。</div>
+          <div class="foot-hint">${i + 1} / ${pages.length}　—　<kbd>?</kbd> でキー一覧</div>
+        </footer>
+      </section>`;
+  }).join("");
+
+  /* ---------- 面送り ---------- */
+  let cur = 0;
+  const secs = [...document.querySelectorAll(".page")];
+
+  const go = n => {
+    cur = Math.max(0, Math.min(pages.length - 1, n));
+    secs.forEach((s, i) => s.classList.toggle("on", i === cur));
+    secs[cur].querySelectorAll(".nav span").forEach((s, i) => s.classList.toggle("cur", i === cur));
+    document.querySelectorAll(".nav span").forEach(s =>
+      s.classList.toggle("cur", +s.dataset.go === cur));
+    history.replaceState(null, "", "#" + pages[cur].id);
+    if (notesOn) renderNotes();
+    secs[cur].querySelector(".sheet").scrollTop = 0;
+  };
+
+  document.addEventListener("click", e => {
+    const g = e.target.closest("[data-go]");
+    if (g) { go(+g.dataset.go); return; }
+    const st = e.target.closest("[data-step]");     // キーの無い環境(スマホ)用
+    if (st) { go(cur + (+st.dataset.step)); return; }
+    const q = e.target.closest(".q");               // クイズは1問ずつクリックで開く
+    if (q) q.classList.toggle("open");
+  });
+
+  /* ---------- 主用ノート ---------- */
+  const notesBox = document.getElementById("notes");
+  let notesOn = false;
+
+  // note は文字列でも配列でもよい(配列推奨。文字列の生改行は構文エラーになるため)
+  const lines = v => (Array.isArray(v) ? v : [v]).filter(Boolean);
+
+  function renderNotes() {
+    const p = pages[cur];
+    const list = [p.lead, ...(p.articles || [])].filter(Boolean);
+    const rows = list.filter(a => a.hook || a.note || a.warn).map(a => `
+      <div class="n">
+        <div class="t">${esc(a.title)}${a.len ? `　<span class="op">[${esc(a.len)}]</span>` : ""}</div>
+        ${a.warn ? `<div class="warn">⚠ ${esc(a.warn)}</div>` : ""}
+        ${a.hook ? `<div class="v"><span class="op">入口:</span> ${esc(a.hook)}</div>` : ""}
+        ${a.note ? lines(a.note).map(l => `<div class="v">${esc(l)}</div>`).join("") : ""}
+      </div>`).join("");
+    notesBox.innerHTML =
+      `<h4>主用ノート — ${esc(p.label)}（この表示は配信に映りません）</h4>` +
+      (rows || `<div class="empty">この面にノートはありません</div>`);
+  }
+
+  const toggleNotes = () => {
+    notesOn = !notesOn;
+    notesBox.classList.toggle("on", notesOn);
+    if (notesOn) renderNotes();
+  };
+
+  /* ---------- キー ---------- */
+  const help = document.getElementById("help");
+  addEventListener("keydown", e => {
+    if (e.key === "?" || (e.key === "/" && e.shiftKey)) { help.classList.toggle("on"); e.preventDefault(); return; }
+    if (e.key === "Escape") { help.classList.remove("on"); return; }
+    if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") { go(cur + 1); e.preventDefault(); return; }
+    if (e.key === "ArrowLeft"  || e.key === "PageUp")                    { go(cur - 1); e.preventDefault(); return; }
+    if (e.key === "Home") { go(0); return; }
+    if (e.key === "End")  { go(pages.length - 1); return; }
+    if (e.key === "n" || e.key === "N") { toggleNotes(); return; }
+    if (e.key === "a" || e.key === "A") {           // クイズの答えを一斉に開閉
+      const qs = [...secs[cur].querySelectorAll(".q")];
+      const anyClosed = qs.some(q => !q.classList.contains("open"));
+      qs.forEach(q => q.classList.toggle("open", anyClosed));
+      return;
+    }
+    if (/^[1-9]$/.test(e.key)) { go(+e.key - 1); return; }
+    if (e.key === "ArrowDown") { secs[cur].querySelector(".sheet").scrollBy(0, 120); e.preventDefault(); }
+    if (e.key === "ArrowUp")   { secs[cur].querySelector(".sheet").scrollBy(0, -120); e.preventDefault(); }
+  });
+
+  // #front のようなハッシュで直接その面を開く(OBSのURL指定用)
+  const h = location.hash.slice(1);
+  const at = pages.findIndex(p => p.id === h);
+  go(at >= 0 ? at : 0);
+})();
+</script>
+</body>
+</html>
